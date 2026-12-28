@@ -34,6 +34,7 @@ jobs:
           </manifest>
           X
           /tmp/repo sync -c -j8 --no-tags
+          sed -i "s|@gki_prebuilts//kernel_aarch64|//common:kernel_aarch64|" common/mindone/BUILD.bazel
           df -h
       - name: Build
         run: |
