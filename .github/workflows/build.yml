@@ -1,4 +1,4 @@
-name: build-mindone-baseline
+name: build-x6882-dtb-overlay
 on: workflow_dispatch
 jobs:
   build:
@@ -13,10 +13,16 @@ jobs:
           sudo mkswap /mnt/swap2 && sudo swapon /mnt/swap2
           sudo mkdir -p /mnt/ws /mnt/bz && sudo chown $USER /mnt/ws /mnt/bz
           df -h; free -h
-      - name: Check X6882 DTS
+      - name: Check X6882 DTS + overlay
         run: |
           sudo apt-get update && sudo apt-get install -y device-tree-compiler
-          dtc -q -I dts -O dtb -o /tmp/x6882.dtb dts/x6882.dts
+          dtc -q -@ -I dts -O dtb -o /tmp/x6882.dtb dts/x6882.dts
+          dtc -q -@ -I dts -O dtb -o /tmp/x6882-overlay.dtbo dts/x6882-overlay.dtso
+          fdtoverlay -i /tmp/x6882.dtb -o /tmp/x6882-merged.dtb /tmp/x6882-overlay.dtbo
+          dtc -q -I dtb -O dts /tmp/x6882-merged.dtb > /tmp/x6882-merged.dts
+          grep -q 'ft8725,fhdp,dsi,vdo,txd,boe,120hz,x6882' /tmp/x6882-merged.dts
+          grep -q 'mediatek,sgm41516d' /tmp/x6882-merged.dts
+          ls -lh /tmp/x6882.dtb /tmp/x6882-overlay.dtbo /tmp/x6882-merged.dtb
       - name: Sync source
         run: |
           curl -sSf https://storage.googleapis.com/git-repo-downloads/repo -o /tmp/repo
@@ -34,15 +40,26 @@ jobs:
           </manifest>
           X
           /tmp/repo sync -c -j8 --no-tags
+          sed -i "s|@gki_prebuilts//kernel_aarch64|//common:kernel_aarch64|" common/mindone/BUILD.bazel
+          # X6882 step 1: compile the draft X6882 DTS inside the MindOne dtstree.
+          # This only proves DTS integration and produces x6882.dtb alongside
+          # mindone.dtb. It is NOT a bootable Hot 50 kernel/DTB yet: the draft is
+          # the decompiled 5.10 base DTB and still lacks the DTBO board nodes
+          # (panel ft8725, FocalTech touch, sgm41516d charger, etc.).
+          cp "$GITHUB_WORKSPACE/dts/x6882.dts" common/mindone/dts/x6882.dts
+          cp "$GITHUB_WORKSPACE/dts/x6882-overlay.dtso" common/mindone/dts/x6882-overlay.dtso
+          echo 'dtb-y += x6882.dtb' >> common/mindone/dts/Makefile
+          echo 'dtb-y += x6882-overlay.dtbo' >> common/mindone/dts/Makefile
+          python3 - <<'PYEOF'
+          import pathlib
+          p = pathlib.Path('common/mindone/BUILD.bazel')
+          s = p.read_text()
+          assert s.count('"mindone-overlay.dtbo",') == 2, s.count('"mindone-overlay.dtbo",')
+          s = s.replace('"mindone-overlay.dtbo",', '"mindone-overlay.dtbo",\n        "x6882.dtb",\n        "x6882-overlay.dtbo",')
+          p.write_text(s)
+          PYEOF
+          grep -n 'x6882' common/mindone/BUILD.bazel common/mindone/dts/Makefile
           df -h
-      - name: Add X6882 DTS
-        run: |
-          cp dts/x6882.dts /mnt/ws/common/mindone/dts/
-          cd /mnt/ws/common/mindone
-          sed -i "s|@gki_prebuilts//kernel_aarch64|//common:kernel_aarch64|" BUILD.bazel
-          echo "dtb-y += x6882.dtb" >> dts/Makefile
-          sed -i 's|^\( *\)"mindone.dtb",$|&\n\1"x6882.dtb",|' BUILD.bazel
-          test "$(grep -c '"x6882.dtb"' BUILD.bazel)" -ge 2
       - name: Build
         run: |
           cd /mnt/ws
@@ -54,5 +71,5 @@ jobs:
           ls -lh out | head -50
       - uses: actions/upload-artifact@v4
         with:
-          name: mindone-baseline
+          name: x6882-dtb-overlay-step2
           path: out
