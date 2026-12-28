@@ -34,8 +34,15 @@ jobs:
           </manifest>
           X
           /tmp/repo sync -c -j8 --no-tags
-          sed -i "s|@gki_prebuilts//kernel_aarch64|//common:kernel_aarch64|" common/mindone/BUILD.bazel
           df -h
+      - name: Add X6882 DTS
+        run: |
+          cp dts/x6882.dts /mnt/ws/common/mindone/dts/
+          cd /mnt/ws/common/mindone
+          sed -i "s|@gki_prebuilts//kernel_aarch64|//common:kernel_aarch64|" BUILD.bazel
+          echo "dtb-y += x6882.dtb" >> dts/Makefile
+          sed -i 's|^\( *\)"mindone.dtb",$|&\n\1"x6882.dtb",|' BUILD.bazel
+          test "$(grep -c '"x6882.dtb"' BUILD.bazel)" -ge 2
       - name: Build
         run: |
           cd /mnt/ws
